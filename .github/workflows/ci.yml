@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+jobs:
+  test-python:
+    name: Test Python Components
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile crawl4openwebui.py
+          python -m py_compile webui.py
+
+      - name: Lint with flake8 (if available)
+        run: |
+          pip install flake8
+          flake8 *.py --count --select=E9,F63,F7,F82 --show-source --statistics || true
+        continue-on-error: true
+
+  test-dotnet:
+    name: Test .NET CLI Agent
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore cli_agent_cs/cli_agent_cs.csproj
+
+      - name: Build
+        run: dotnet build cli_agent_cs/cli_agent_cs.csproj -c Release --no-restore
+
+      - name: Check formatting
+        run: dotnet format cli_agent_cs/cli_agent_cs.csproj --verify-no-changes --no-restore || true
+        continue-on-error: true
+
+  test-docker:
+    name: Test Docker Build
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          tags: ai-toolset:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

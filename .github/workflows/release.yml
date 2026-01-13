@@ -1,0 +1,193 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+jobs:
+  build-dotnet:
+    name: Build .NET CLI Agent
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runtime: [win-x64, linux-x64, osx-x64, osx-arm64]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore cli_agent_cs/cli_agent_cs.csproj
+
+      - name: Build and Publish
+        run: |
+          dotnet publish cli_agent_cs/cli_agent_cs.csproj \
+            -c Release \
+            -r ${{ matrix.runtime }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:PublishTrimmed=true \
+            -o ./artifacts/cli_agent_${{ matrix.runtime }}
+
+      - name: Create archive
+        run: |
+          cd artifacts
+          if [ "${{ matrix.runtime }}" == "win-x64" ]; then
+            zip -r cli_agent_${{ matrix.runtime }}.zip cli_agent_${{ matrix.runtime }}
+          else
+            tar -czf cli_agent_${{ matrix.runtime }}.tar.gz cli_agent_${{ matrix.runtime }}
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-agent-${{ matrix.runtime }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
+
+  build-docker:
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+  create-release:
+    name: Create GitHub Release
+    needs: [build-dotnet, build-docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Prepare release files
+        run: |
+          mkdir -p release
+          find release-artifacts -name "*.zip" -o -name "*.tar.gz" | xargs -I {} cp {} release/
+          
+          # Copy Python source files
+          cp crawl4openwebui.py release/
+          cp webui.py release/
+          cp requirements.txt release/
+          cp docker-compose.yml release/
+          cp Dockerfile release/
+          cp README.md release/
+          
+          # Create source archive
+          tar -czf release/source-code.tar.gz \
+            --exclude='.git' \
+            --exclude='cli_agent_cs/bin' \
+            --exclude='cli_agent_cs/obj' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            --exclude='.env' \
+            --exclude='data' \
+            .
+
+      - name: Generate release notes
+        id: release_notes
+        run: |
+          cat > release_notes.md << 'EOF'
+          ## AI Toolset Release
+          
+          ### Components
+          
+          #### 🐍 Python Tools
+          - **Confluence Crawler**: Ingests Confluence content into Open WebUI
+          - **Web UI**: Flask-based dashboard for monitoring and control
+          - **Docker Support**: Ready-to-use container images
+          
+          #### 🔧 .NET CLI Agent
+          - Cross-platform CLI agent with shell tool support
+          - Available for Windows, Linux, and macOS
+          
+          ### Installation
+          
+          #### Docker (Recommended)
+          ```bash
+          docker pull ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          docker compose up -d
+          ```
+          
+          #### Python
+          ```bash
+          pip install -r requirements.txt
+          python webui.py  # or python crawl4openwebui.py
+          ```
+          
+          #### .NET CLI Agent
+          Download the appropriate binary for your platform below and extract it.
+          
+          ### Assets
+          - `cli_agent_win-x64.zip` - Windows x64 binary
+          - `cli_agent_linux-x64.tar.gz` - Linux x64 binary
+          - `cli_agent_osx-x64.tar.gz` - macOS Intel binary
+          - `cli_agent_osx-arm64.tar.gz` - macOS Apple Silicon binary
+          - `source-code.tar.gz` - Complete source code
+          
+          ### Docker Images
+          Available at: `ghcr.io/${{ github.repository }}:${{ github.ref_name }}`
+          
+          EOF
+          
+          echo "RELEASE_NOTES_FILE=release_notes.md" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: release/*
+          body_path: release_notes.md
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Confluence Crawler Control Panel</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1><i class="fas fa-spider"></i> Confluence Crawler Control Panel</h1>
+            <p class="subtitle">AI Toolset - Open WebUI Integration</p>
+        </header>
+
+        <!-- Status Bar -->
+        <div id="statusBar" class="status-bar stopped">
+            <div class="status-indicator">
+                <div class="status-dot"></div>
+                <span id="statusText">Stopped</span>
+            </div>
+            <div class="status-info">
+                <span id="pidInfo"></span>
+                <span id="timeInfo"></span>
+            </div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="card">
+            <h2><i class="fas fa-sliders-h"></i> Control Panel</h2>
+            <div class="control-panel">
+                <div class="control-group">
+                    <label for="spaces">Confluence Spaces (comma-separated):</label>
+                    <input type="text" id="spaces" placeholder="SPACE1,SPACE2,SPACE3" />
+                </div>
+                
+                <div class="control-group">
+                    <label for="kb_id">Knowledge Base ID (optional):</label>
+                    <input type="text" id="kb_id" placeholder="Leave empty for per-space KBs" />
+                </div>
+                
+                <div class="control-group">
+                    <label for="concurrency">Concurrency Level:</label>
+                    <input type="number" id="concurrency" value="3" min="1" max="10" />
+                </div>
+
+                <div class="button-group">
+                    <button id="startBtn" class="btn btn-primary" onclick="startCrawler()">
+                        <i class="fas fa-play"></i> Start Crawler
+                    </button>
+                    <button id="stopBtn" class="btn btn-danger" onclick="stopCrawler()" disabled>
+                        <i class="fas fa-stop"></i> Stop Crawler
+                    </button>
+                    <button class="btn btn-secondary" onclick="showConfigModal()">
+                        <i class="fas fa-cog"></i> Configuration
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Progress Dashboard -->
+        <div class="card">
+            <h2><i class="fas fa-chart-line"></i> Progress Dashboard</h2>
+            <div id="progressDashboard" class="progress-dashboard">
+                <div class="progress-grid">
+                    <div class="progress-item">
+                        <div class="progress-label">Total Pages</div>
+                        <div id="totalPages" class="progress-value">0</div>
+                    </div>
+                    <div class="progress-item">
+                        <div class="progress-label">Completed</div>
+                        <div id="completedPages" class="progress-value">0</div>
+                    </div>
+                    <div class="progress-item">
+                        <div class="progress-label">Progress</div>
+                        <div id="progressPercent" class="progress-value">0%</div>
+                    </div>
+                    <div class="progress-item">
+                        <div class="progress-label">Current Space</div>
+                        <div id="currentSpace" class="progress-value">-</div>
+                    </div>
+                </div>
+                
+                <div class="progress-bar-container">
+                    <div id="progressBar" class="progress-bar-fill"></div>
+                </div>
+
+                <div class="space-progress" id="spaceProgress"></div>
+
+                <div class="button-group mt-2">
+                    <button class="btn btn-secondary btn-sm" onclick="clearCheckpoint()">
+                        <i class="fas fa-trash"></i> Clear Checkpoint
+                    </button>
+                    <button class="btn btn-secondary btn-sm" onclick="downloadCheckpoint()">
+                        <i class="fas fa-download"></i> Download Checkpoint
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Logs -->
+        <div class="card">
+            <h2><i class="fas fa-terminal"></i> Live Logs</h2>
+            <div class="log-controls">
+                <button class="btn btn-secondary btn-sm" onclick="clearLogs()">
+                    <i class="fas fa-eraser"></i> Clear Logs
+                </button>
+                <label class="checkbox-label">
+                    <input type="checkbox" id="autoScroll" checked> Auto-scroll
+                </label>
+            </div>
+            <div id="logContainer" class="log-container"></div>
+        </div>
+    </div>
+
+    <!-- Configuration Modal -->
+    <div id="configModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2><i class="fas fa-cog"></i> Configuration</h2>
+                <span class="close" onclick="closeConfigModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <h3>Confluence Settings</h3>
+                <div class="config-group">
+                    <label>Confluence URL:</label>
+                    <input type="text" id="config_confluence_url" placeholder="https://your-domain.atlassian.net/wiki" />
+                </div>
+                <div class="config-group">
+                    <label>Username:</label>
+                    <input type="text" id="config_confluence_username" placeholder="your-email@example.com" />
+                </div>
+                <div class="config-group">
+                    <label>API Token:</label>
+                    <input type="password" id="config_confluence_token" placeholder="Your Confluence API token" />
+                </div>
+                <div class="config-group">
+                    <label>Default Spaces:</label>
+                    <input type="text" id="config_confluence_spaces" placeholder="SPACE1,SPACE2,SPACE3" />
+                </div>
+
+                <h3>Open WebUI Settings</h3>
+                <div class="config-group">
+                    <label>Open WebUI URL:</label>
+                    <input type="text" id="config_openwebui_url" placeholder="http://your-openwebui-instance" />
+                </div>
+                <div class="config-group">
+                    <label>API Key:</label>
+                    <input type="password" id="config_openwebui_key" placeholder="Your Open WebUI API key" />
+                </div>
+                <div class="config-group">
+                    <label>Default KB ID (optional):</label>
+                    <input type="text" id="config_openwebui_kb_id" placeholder="Leave empty for per-space KBs" />
+                </div>
+
+                <h3>Processing Options</h3>
+                <div class="config-group">
+                    <label>Max Table Rows Per Chunk:</label>
+                    <input type="number" id="config_max_table_rows" value="50" min="10" max="1000" />
+                </div>
+                <div class="config-group">
+                    <label>Upload Tables as CSV:</label>
+                    <select id="config_upload_csv">
+                        <option value="true">Yes</option>
+                        <option value="false">No</option>
+                    </select>
+                </div>
+                <div class="config-group">
+                    <label>Fallback Fragment Characters:</label>
+                    <input type="number" id="config_fallback_chars" value="50000" min="1000" max="200000" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeConfigModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveConfig()">
+                    <i class="fas fa-save"></i> Save Configuration
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast" class="toast"></div>
+
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

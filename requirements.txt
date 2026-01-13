@@ -1,0 +1,13 @@
+# Required dependencies
+requests>=2.31.0
+atlassian-python-api>=3.41.0
+flask>=3.0.0
+flask-socketio>=5.3.0
+
+# Optional dependencies for enhanced features
+beautifulsoup4>=4.12.0
+lxml>=4.9.0
+pandas>=2.0.0
+tabulate>=0.9.0
+langdetect>=1.0.9
+tqdm>=4.66.0

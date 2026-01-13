@@ -1,0 +1,29 @@
+services:
+  confluence-crawler:
+    build: .
+    container_name: confluence-openwebui-crawler
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    
+    volumes:
+      # Persist checkpoint data
+      - ./data:/data
+    
+    # Run Web UI by default (use manage.sh to run crawler directly)
+    command: ["python", "webui.py"]
+    
+    networks:
+      - crawler-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  crawler-network:
+    driver: bridge
